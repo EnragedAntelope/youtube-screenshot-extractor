@@ -402,6 +402,41 @@ def get_video_info(url, **kwargs):
         return ydl.extract_info(url, download=False)
 
 
+def access_error_help(error_msg, used_cookies=False):
+    """Explain a yt-dlp login, bot-check or cookie failure; None for other errors."""
+    if 'not a bot' in error_msg:
+        lines = [
+            "Error: YouTube wants proof that you are not a bot.",
+            "The video itself is probably fine: YouTube does this to a whole internet",
+            "connection (often after many downloads, or on a VPN), so other videos may fail too.",
+        ]
+    elif any(k in error_msg for k in ('Private video', 'Sign in', '--cookies')):
+        lines = ["Error: This video is private, age-restricted or needs a login."]
+    elif 'cookie' in error_msg.lower() or 'DPAPI' in error_msg:
+        lines = ["Error: The cookies could not be read."]
+        used_cookies = True
+    else:
+        return None
+
+    if used_cookies:
+        lines += [
+            "The cookies you supplied did not work. Check that:",
+            "  - you are logged into YouTube (or the site) in that browser",
+            "  - on Windows you use Firefox: Chrome and Edge encrypt their cookies",
+            "  - a cookies file is a fresh Netscape-format export (see the README)",
+        ]
+    else:
+        lines += [
+            "To fix it, log into YouTube (or the site) in Firefox, then run this again with:",
+            "  GUI: set 'Browser Cookies' to firefox",
+            "  CLI: add --cookies-from-browser firefox",
+            "No Firefox? Export a cookies file and use 'Cookies File' / --cookies FILE.",
+        ]
+    if 'not a bot' in error_msg:
+        lines.append("Turning off a VPN, or waiting a few hours, can also clear it.")
+    return "\n".join(lines)
+
+
 def download_video(url, output_path, max_resolution=None, verbose=False, cookies_from_browser=None, cookies_file=None, sleep_requests=0, extractor_args=None):
     ydl_opts = build_ydl_opts(
         output_path, max_resolution, verbose,
@@ -454,10 +489,8 @@ def download_video(url, output_path, max_resolution=None, verbose=False, cookies
                     safe_print("- Update yt-dlp: pip install --upgrade 'yt-dlp[default]'")
                     safe_print("="*70 + "\n")
                     raise
-            elif 'Private video' in error_msg or 'Sign in' in error_msg:
-                safe_print("Error: This video is private or requires authentication.")
-                safe_print("Use --cookies-from-browser firefox (or chrome) to access private videos.")
-                raise
+            elif access_error_help(error_msg):
+                raise  # retrying cannot help; main() prints the explanation
             elif any(k in error_msg for k in ('jsinterp', 'JavaScript', 'js interpreter', 'Deno', 'deno', 'external player')):
                 safe_print("Error: A JavaScript runtime is required for YouTube downloads.")
                 safe_print("Install Deno and ensure it is in your PATH:")
@@ -1356,21 +1389,21 @@ Note:
             safe_print(f"  Original: {args.source}")
             safe_print(f"  Cleaned:  {cleaned_url}")
 
-        if args.dry_run:
-            # Fetch metadata only - do not download the video during a dry run
-            safe_print("Dry run: fetching video info (no download)...")
-            info = get_video_info(
-                cleaned_url, max_resolution=args.max_resolution, verbose=args.verbose,
-                cookies_from_browser=args.cookies_from_browser, cookies_file=args.cookies,
-                sleep_requests=args.sleep_requests, extractor_args=extractor_args_dict
-            )
-            video_title = info.get('title', 'Unknown')
-            duration = info.get('duration')
-            safe_print(f"Video found: {video_title}")
-            if duration:
-                safe_print(f"Duration: {int(duration // 60)}m {int(duration % 60)}s")
-        else:
-            try:
+        try:
+            if args.dry_run:
+                # Fetch metadata only - do not download the video during a dry run
+                safe_print("Dry run: fetching video info (no download)...")
+                info = get_video_info(
+                    cleaned_url, max_resolution=args.max_resolution, verbose=args.verbose,
+                    cookies_from_browser=args.cookies_from_browser, cookies_file=args.cookies,
+                    sleep_requests=args.sleep_requests, extractor_args=extractor_args_dict
+                )
+                video_title = info.get('title', 'Unknown')
+                duration = info.get('duration')
+                safe_print(f"Video found: {video_title}")
+                if duration:
+                    safe_print(f"Duration: {int(duration // 60)}m {int(duration % 60)}s")
+            else:
                 video_title = download_video(
                     cleaned_url, video_path, args.max_resolution, args.verbose,
                     cookies_from_browser=args.cookies_from_browser,
@@ -1378,12 +1411,21 @@ Note:
                     sleep_requests=args.sleep_requests,
                     extractor_args=extractor_args_dict
                 )
-            except BaseException:
-                # A failed download leaves the half-written target plus
-                # yt-dlp's .part bookkeeping behind; clean them up instead of
-                # accumulating multi-hundred-MB orphans across failed runs.
-                remove_partial_download(video_path)
+        except BaseException as e:
+            # A failed download leaves the half-written target plus
+            # yt-dlp's .part bookkeeping behind; clean them up instead of
+            # accumulating multi-hundred-MB orphans across failed runs.
+            remove_partial_download(video_path)
+            if not isinstance(e, yt_dlp.utils.DownloadError):
                 raise
+            # yt-dlp has already printed its own ERROR line.
+            help_text = access_error_help(
+                str(e), used_cookies=bool(args.cookies_from_browser or args.cookies))
+            if help_text:
+                safe_print("\n" + help_text)
+            if args.verbose:
+                raise
+            sys.exit(1)
         sanitized_title = sanitize_filename(video_title)
     else:
         # It's a local file

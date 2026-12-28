@@ -317,6 +317,42 @@ class TestBuildYdlOpts:
         assert "sleep_interval_requests" not in yse.build_ydl_opts("out.mp4")
 
 
+class TestAccessErrors:
+    BOT = ("ERROR: [youtube] R5FXMK7pK4s: Sign in to confirm you\u2019re not a bot. "
+           "Use --cookies-from-browser or --cookies for the authentication.")
+
+    @pytest.mark.parametrize("message,used_cookies,expected,absent", [
+        (BOT, False, "set 'Browser Cookies' to firefox", "private"),
+        (BOT, True, "cookies you supplied did not work", "To fix it"),
+        ("ERROR: Private video. Sign in if you've been granted access", False, "private", "bot"),
+        ("ERROR: could not find firefox cookies database in x", True, "could not be read", "bot"),
+        ("ERROR: Failed to decrypt with DPAPI.", True, "could not be read", "bot"),
+    ])
+    def test_explains_the_actual_problem(self, message, used_cookies, expected, absent):
+        text = yse.access_error_help(message, used_cookies)
+        assert expected in text
+        assert absent not in text
+
+    def test_other_errors_are_left_alone(self):
+        assert yse.access_error_help("ERROR: Unable to download video data: timed out") is None
+
+    @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+    def test_bot_check_exits_cleanly_after_one_try(self, monkeypatch, capsys, extra):
+        calls = []
+
+        def refuse(self, url, download=True):
+            calls.append(url)
+            raise yse.yt_dlp.utils.DownloadError(TestAccessErrors.BOT)
+
+        monkeypatch.setattr(yse.yt_dlp.YoutubeDL, "extract_info", refuse)
+        monkeypatch.setattr(sys, "argv", ["x", "https://youtu.be/R5FXMK7pK4s", *extra])
+        with pytest.raises(SystemExit) as exc:
+            yse.main()
+        assert exc.value.code == 1
+        assert len(calls) == 1
+        assert "not a bot" in capsys.readouterr().out
+
+
 class TestLoadProgress:
     """--resume exists for crashed runs, so a half-written progress file is the
     expected input, not an exotic one."""
