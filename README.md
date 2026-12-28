@@ -175,6 +175,7 @@ python youtube-screenshot-script.py "URL" --sleep-requests 5 --max-resolution 72
 | Problem | Solution |
 |---------|----------|
 | YouTube download fails | Update yt-dlp, add `--cookies-from-browser firefox`, and make sure Deno is installed |
+| "Sign in to confirm you're not a bot" | YouTube is challenging your connection, not the video. Log into YouTube in Firefox, then set *Browser Cookies* to firefox in the GUI or add `--cookies-from-browser firefox`. Turning off a VPN or waiting a few hours can also clear it |
 | HTTP 403 / "Forbidden" | Use `--cookies-from-browser firefox` or `chrome` |
 | Age-restricted video fails | `--cookies-from-browser firefox`, logged into YouTube in that browser |
 | Rate limited / "content isn't available" | `--sleep-requests 5 --max-resolution 720` |

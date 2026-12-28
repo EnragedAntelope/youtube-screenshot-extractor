@@ -453,7 +453,7 @@ class YouTubeScreenshotGUI:
                                      values=["", "firefox", "chrome", "edge", "safari"],
                                      width=10, state="readonly")
         browser_combo.pack(side="left", padx=(4, 0))
-        ToolTip(browser_combo, "Select browser to use cookies from. Required for age-restricted videos and helps with PO Token issues. Leave empty if not needed.")
+        ToolTip(browser_combo, "Browser to take your YouTube login from. Needed for age-restricted videos and when YouTube says 'confirm you're not a bot'. On Windows use Firefox: Chrome and Edge encrypt their cookies. Leave empty if not needed.")
 
         # Cookies file row (alternative to browser cookies)
         cfile_frame = ttk.Frame(self.main_frame)
